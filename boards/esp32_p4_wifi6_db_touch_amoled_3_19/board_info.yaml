@@ -1,0 +1,5 @@
+board: esp32_p4_wifi6_db_touch_amoled_3_19
+chip: esp32p4
+version: 1.0.0
+description: "ESP32-P4-WIFI6-DB-Touch-AMOLED-3.19 Development Board (CO6300 / CST3530 / ES8389 / ES7210 / AXP2101 / PCF85063 / SC7U22)"
+manufacturer: "Waveshare"

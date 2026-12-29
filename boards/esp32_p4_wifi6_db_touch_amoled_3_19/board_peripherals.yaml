@@ -1,0 +1,180 @@
+# Peripherals Configuration for Waveshare ESP32-P4-WIFI6-DB-Touch-AMOLED-3.19
+#
+# Verified against the ESP32-P4-WIFI6-DB-Touch-AMOLED-3.19 schematic and
+# the 3.19" AMOLED CO6300 + CST3530 reference demo.
+
+version: 1.0.0
+
+peripherals:
+  # Shared I2C Bus (AXP2101 0x34, CST3530 0x58, ES8389 0x10, ES7210 0x40,
+  # PCF85063ATL 0x51, SC7U22THTR 0x6A, MIPI-CSI camera J3)
+  - name: i2c_master
+    type: i2c
+    role: master
+    config:
+      port: 0
+      pins:
+        sda: 7
+        scl: 8
+      glitch_count: 7
+      enable_internal_pullup: true
+
+  # Full-duplex I2S TDM bus shared by ES8389 stereo DAC (2-slot out) and
+  # ES7210 4-channel ADC (4-slot in: MIC1, MIC2, AEC ref, MIC3/headset mic).
+  - name: i2s_audio_out
+    type: i2s
+    format: "tdm-out"
+    role: master
+    config: &i2s_config
+      port: 0
+      sample_rate_hz: 48000
+      clk_src: "I2S_CLK_SRC_DEFAULT"
+      mclk_multiple: 256
+      data_bit_width: 16
+      slot_bit_width: "I2S_SLOT_BIT_WIDTH_AUTO"
+      slot_mode: "I2S_SLOT_MODE_STEREO"
+      ws_width: 16
+      total_slot: 2
+      slot_mask: "I2S_TDM_SLOT0 | I2S_TDM_SLOT1"
+      pins:
+        mclk: 13
+        bclk: 12
+        ws: 10
+        dout: 9
+        din: 11
+
+  - name: i2s_audio_in
+    type: i2s
+    format: "tdm-in"
+    role: master
+    config:
+      <<: *i2s_config
+      total_slot: 4
+      slot_mask: "I2S_TDM_SLOT0 | I2S_TDM_SLOT1 | I2S_TDM_SLOT2 | I2S_TDM_SLOT3"
+
+  # Speaker PA enable (GPIO53 -> U9 AND gate with !EarPhone_Detect -> NS4150B CTRL, active high)
+  - name: gpio_pa_control
+    type: gpio
+    role: io
+    config:
+      pin: 53
+      mode: GPIO_MODE_OUTPUT
+      pull_up: false
+      pull_down: false
+      default_level: 0
+
+  # AMOLED panel VCI power enable (P1 pin 4 VCI_EN, active high; R72 10K external pull-up)
+  - name: gpio_lcd_vci_en
+    type: gpio
+    role: io
+    config:
+      pin: 51
+      mode: GPIO_MODE_OUTPUT
+      pull_up: false
+      pull_down: false
+      default_level: 0
+
+  # MicroSD card VDD switch (Q1 NTS2101PT1G-VB P-MOSFET: low = power ON; in LDO_VO4 domain)
+  - name: gpio_sd_power
+    type: gpio
+    role: io
+    config:
+      pin: 45
+      mode: GPIO_MODE_OUTPUT
+      pull_up: false
+      pull_down: false
+      default_level: 0
+
+  # Internal LDO_VO3 powering MIPI-DSI & MIPI-CSI D-PHY (2.5V)
+  - name: ldo_mipi
+    type: ldo
+    config:
+      chan_id: 3
+      voltage_mv: 2500
+      adjustable: 1
+      owned_by_hw: 0
+
+  # MIPI-DSI bus for 3.19" 262x928 CO6300 AMOLED (1 data lane @ 360 Mbps; P1 also routes D1)
+  - name: dsi_display
+    type: dsi
+    config:
+      bus_id: 0
+      data_lanes: 1
+      phy_clk_src: 0
+      lane_bit_rate_mbps: 360
+
+  # BOOT key (Key1, GPIO35, active low)
+  - name: gpio_boot_button
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 35
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+      pull_down: false
+
+  # USER key (Key3, GPIO52, active low)
+  - name: gpio_user_button
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 52
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+      pull_down: false
+
+  # POWER key sense (Key4 -> T1 DMG1012T-7 inverter + R25 10K PU -> GPIO30, active HIGH when pressed)
+  - name: gpio_power_button
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 30
+      mode: GPIO_MODE_INPUT
+      pull_up: false
+      pull_down: false
+
+  # PCF85063ATL RTC interrupt output (U4 pin 4, open-drain active low, no external pull-up)
+  - name: gpio_rtc_int
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 3
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+      pull_down: false
+      intr_type: GPIO_INTR_NEGEDGE
+
+  # SC7U22THTR 6-axis IMU interrupts (U8 pins 4 & 9)
+  - name: gpio_imu_int1
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 21
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+      pull_down: false
+
+  - name: gpio_imu_int2
+    type: gpio
+    role: io
+    init_skip: true
+    config:
+      pin: 22
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+      pull_down: false
+
+  # ----------------------------------------------------------------------
+  # Notes on hardware not modeled as standalone BMGR peripherals:
+  # - ESP32-C5-MINI-1U Wi-Fi 6 / BLE companion: SDIO Slot 1 on ESP_3V3 domain
+  #   (CLK=18, CMD=19, D0=14, D1=15, D2=16, D3=17, RESET=54, C5_IO2=6),
+  #   configured via sdkconfig.defaults.board.
+  # - 32.768 kHz XTAL: GPIO0 / GPIO1.
+  # - UART0 console (CH343P): TX=GPIO37, RX=GPIO38.
+  # - Unused GPIO: GPIO23 (NC).
+  # ----------------------------------------------------------------------

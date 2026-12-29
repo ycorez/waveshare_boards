@@ -1,0 +1,306 @@
+# Devices Configuration for Waveshare ESP32-P4-WIFI6-DB-Touch-AMOLED-3.19
+
+version: 1.0.0
+
+devices:
+  # AXP2101 PMIC on shared I2C bus (7-bit 0x34):
+  # - DC1   -> ESP_3V3 (3.3V main rail)
+  # - ALDO1 -> A3V3    (3.3V supply for ES8389 + ES7210)
+  # - ALDO2 -> LCD_1V8 (1.8V IOVCC for P1 AMOLED interface)
+  # - RTCLDO -> VRTC   (PCF85063ATL backup supply)
+  - name: axp2101_power_manager
+    chip: axp2101
+    type: custom
+    version: default
+    config:
+      frequency: 400000
+      i2c_addr: 0x34
+    peripherals:
+      - name: i2c_master
+
+  # AMOLED panel VCI power control (GPIO51, active high)
+  - name: lcd_power_ctrl
+    type: power_ctrl
+    sub_type: gpio
+    peripherals:
+      - gpio_name: gpio_lcd_vci_en
+        active_level: 1
+
+  # 3.19-inch 262x928 CO6300 AMOLED, 1-lane MIPI-DSI (brightness via DCS 0x51, no LEDC backlight)
+  - name: display_lcd
+    chip: co6300
+    type: display_lcd
+    sub_type: dsi
+    version: default
+    depends_on: [axp2101_power_manager]
+    power_ctrl_device: lcd_power_ctrl
+    dependencies:
+      # Switch to "^1.0.0" once waveshare/esp_lcd_co6300 is published to the ESP Component Registry.
+      # Pinned to the verified commit SHA from the 3.19" demo (branch: feat/esp-lcd-co6300).
+      waveshare/esp_lcd_co6300:
+        git: "https://github.com/ycorez/Waveshare-ESP32-components.git"
+        path: "display/lcd/esp_lcd_co6300"
+        version: "580af48e95be3e0f9fc724fa965b1bdce318aeae"
+    config:
+      need_reset: true
+      reset_gpio_num: 50
+      reset_active_high: 0
+      rgb_ele_order: LCD_RGB_ELEMENT_ORDER_BGR
+      bits_per_pixel: 16
+      frame_format: RGB565_LE
+      dbi_config:
+        virtual_channel: 0
+        lcd_cmd_bits: 8
+        lcd_param_bits: 8
+      dpi_config:
+        virtual_channel: 0
+        dpi_clk_src: MIPI_DSI_DPI_CLK_SRC_DEFAULT
+        dpi_clock_freq_mhz: 16
+        pixel_format: LCD_COLOR_PIXEL_FORMAT_RGB565
+        in_color_format: LCD_COLOR_FMT_RGB565
+        out_color_format: LCD_COLOR_FMT_RGB565
+        num_fbs: 3
+        flags:
+          use_dma2d: true
+          disable_lp: false
+        video_timing:
+          h_size: 262
+          v_size: 928
+          hsync_back_porch: 8
+          hsync_pulse_width: 2
+          hsync_front_porch: 8
+          vsync_back_porch: 8
+          vsync_pulse_width: 2
+          vsync_front_porch: 8
+    peripherals:
+      - ldo_name: ldo_mipi
+      - dsi_name: dsi_display
+
+  # CST3530 capacitive touch on shared I2C bus (7-bit 0x58 -> 8-bit 0xB0)
+  - name: lcd_touch
+    chip: cst3530
+    type: lcd_touch
+    sub_type: i2c
+    version: default
+    depends_on: [display_lcd]
+    dependencies:
+      waveshare/esp_lcd_touch_cst3530: "^1.0.0"
+    config:
+      io_i2c_config:
+        control_phase_bytes: 1
+        dc_bit_offset: 0
+        lcd_cmd_bits: 8
+        lcd_param_bits: 0
+        scl_speed_hz: 100000
+        flags:
+          disable_control_phase: true
+      touch_config:
+        x_max: 262
+        y_max: 928
+        rst_gpio_num: 49
+        int_gpio_num: 2
+        levels:
+          reset: 0
+          interrupt: 0
+        flags:
+          swap_xy: false
+          mirror_x: false
+          mirror_y: false
+    peripherals:
+      - i2c_name: i2c_master
+        i2c_addr: [0xB0]        # CST3530 7-bit 0x58 << 1
+
+  # ES8389 stereo DAC playback path (powered by AXP2101 ALDO1 = A3V3).
+  # ES8389 MIC inputs are grounded and ASDOUT/AD1 is strapped to AGND.
+  - name: audio_dac
+    chip: es8389
+    type: audio_codec
+    version: default
+    depends_on: [axp2101_power_manager]
+    config:
+      adc_enabled: false
+      dac_enabled: true
+      sys_cfg:
+        is_master: false
+        no_mclk: false
+    peripherals:
+      - pa_name: gpio_pa_control
+        gain: 6
+        active_level: 1
+      - i2s_name: i2s_audio_out
+      - i2c_name: i2c_master
+        address: 0x20           # ES8389 7-bit 0x10 << 1 (AD0=0, AD1=0)
+        frequency: 400000
+
+  # ES7210 4-channel TDM audio ADC (powered by AXP2101 ALDO1 = A3V3).
+  # codec_dev 2.0 label order is LSB to MSB: MIC1, MIC2, MIC3, MIC4.
+  # MIC1/MIC2 = onboard dual mics (FL, FR), MIC3 = DAC AEC reference (RE),
+  # MIC4 = U13 analog switch selecting onboard MIC3 (unplugged) or headset PHONE_MIC (plugged) (FC).
+  - name: audio_adc
+    chip: es7210
+    type: audio_codec
+    version: default
+    depends_on: [axp2101_power_manager]
+    config:
+      adc_enabled: true
+      dac_enabled: false
+      sys_cfg:
+        is_master: false
+        no_mclk: false
+      adc_cfg:
+        label: [FL, FR, RE, FC]
+    peripherals:
+      - i2s_name: i2s_audio_in
+      - i2c_name: i2c_master
+        address: 0x80           # ES7210 7-bit 0x40 << 1 (AD0=0, AD1=0)
+        frequency: 400000
+
+  # MicroSD card VDD switch (Q1 P-MOSFET on GPIO45, active low)
+  - name: sdcard_power_ctrl
+    type: power_ctrl
+    sub_type: gpio
+    peripherals:
+      - gpio_name: gpio_sd_power
+        active_level: 0
+
+  # MicroSD card (SDMMC Slot 0 IOMUX pins, 4-bit, LDO_VO4 3.3V IO supply; CD pin unconnected)
+  - name: fs_sdcard
+    type: fs_fat
+    sub_type: sdmmc
+    version: default
+    power_ctrl_device: sdcard_power_ctrl
+    config:
+      mount_point: "/sdcard"
+      vfs_config:
+        format_if_mount_failed: false
+        max_files: 5
+        allocation_unit_size: 16384
+      sub_config:
+        slot: SDMMC_HOST_SLOT_0
+        frequency: SDMMC_FREQ_HIGHSPEED
+        bus_width: 4
+        slot_flags: 0
+        pins:
+          clk: 43
+          cmd: 44
+          d0: 39
+          d1: 40
+          d2: 41
+          d3: 42
+          d4: -1
+          d5: -1
+          d6: -1
+          d7: -1
+          cd: -1
+          wp: -1
+        ldo_chan_id: 4
+
+  # On-flash SPIFFS storage partition
+  - name: fs_spiffs
+    type: fs_spiffs
+    version: default
+    config:
+      base_path: "/spiffs"
+      partition_label: "storage"
+      max_files: 5
+      format_if_mount_failed: false
+
+  # MIPI-CSI 2-lane camera connector (J3; CSI_IO0/IO1 are not wired to ESP32-P4 GPIOs)
+  - name: camera
+    type: camera
+    sub_type: csi
+    version: default
+    config:
+      csi_config:
+        reset_io: -1
+        pwdn_io: -1
+        dont_init_ldo: true
+        xclk_config:
+          xclk_pin: -1
+          xclk_freq_hz: 20000000
+    peripherals:
+      - i2c_name: i2c_master
+        frequency: 100000
+      - ldo_name: ldo_mipi
+
+  # PCF85063ATL RTC on shared I2C bus (7-bit 0x51, INT=GPIO3 active low)
+  - name: rtc_pcf85063a
+    chip: pcf85063a
+    type: custom
+    version: default
+    init_skip: true
+    dependencies:
+      waveshare/pcf85063a: "^2.1.0"
+    config:
+      i2c_addr: 0x51
+      int_gpio_num: 3
+    peripherals:
+      - name: i2c_master
+      - name: gpio_rtc_int
+
+  # SC7U22THTR 6-axis IMU on shared I2C bus (SDO pulled to GND via R48=100K -> 7-bit 0x6A;
+  # verify address with an I2C scan on hardware)
+  - name: imu_sc7u22
+    chip: sc7u22
+    type: custom
+    version: default
+    init_skip: true
+    config:
+      i2c_addr: 0x6A
+      int1_gpio_num: 21
+      int2_gpio_num: 22
+    peripherals:
+      - name: i2c_master
+      - name: gpio_imu_int1
+      - name: gpio_imu_int2
+
+  # BOOT key (Key1, GPIO35, active low)
+  - name: boot_button
+    type: button
+    sub_type: gpio
+    version: default
+    init_skip: true
+    dependencies:
+      espressif/button: "^4.2.3"
+    config:
+      active_level: 0
+      enable_power_save: false
+      disable_pull: false
+      long_press_time: 2000
+      short_press_time: 100
+    peripherals:
+      - gpio_name: gpio_boot_button
+
+  # USER key (Key3, GPIO52, active low)
+  - name: user_button
+    type: button
+    sub_type: gpio
+    version: default
+    init_skip: true
+    dependencies:
+      espressif/button: "^4.2.3"
+    config:
+      active_level: 0
+      enable_power_save: false
+      disable_pull: false
+      long_press_time: 2000
+      short_press_time: 100
+    peripherals:
+      - gpio_name: gpio_user_button
+
+  # POWER key sense (Key4 inverted by N-MOSFET T1 -> GPIO30, active HIGH when pressed)
+  - name: power_button
+    type: button
+    sub_type: gpio
+    version: default
+    init_skip: true
+    dependencies:
+      espressif/button: "^4.2.3"
+    config:
+      active_level: 1
+      enable_power_save: false
+      disable_pull: true
+      long_press_time: 2000
+      short_press_time: 100
+    peripherals:
+      - gpio_name: gpio_power_button
