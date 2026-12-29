@@ -1,0 +1,208 @@
+# Devices Configuration for Waveshare ESP32-P4-WIFI6-DB-TOUCH-LCD-4.05
+
+devices:
+  # ES8311 Audio DAC + PA
+  - name: audio_dac
+    chip: es8311
+    type: audio_codec
+    config:
+      dac_enabled: true
+      sys_cfg:
+        no_mclk: false
+      dac_cfg:
+        ref_enable: true
+    peripherals:
+      - pa_name: gpio_pa_control
+        gain: 6
+        active_level: 1
+      - i2s_name: i2s_audio_out
+      - i2c_name: i2c_master
+        address: 0x30           # ES8311 7-bit 0x18 << 1
+        frequency: 400000
+
+  # ES7210 4-Mic Audio ADC
+  - name: audio_adc
+    chip: es7210
+    type: audio_codec
+    config:
+      adc_enabled: true
+      sys_cfg:
+        no_mclk: false
+      adc_cfg:
+        # codec_dev 2.0 label order is LSB to MSB: MIC1, MIC2, MIC3, MIC4.
+        # MIC1/MIC2 are the onboard dual microphones (FL, FR), MIC3 is the AEC reference (RE),
+        # and MIC4 is wired to the 3.5mm headset jack microphone (PHONE_MIC / J4), marked NA
+        # because codec_dev 2.0 has no headset-mic label and to avoid idle noise in array capture.
+        label: [FL, FR, RE, NA]
+    peripherals:
+      - i2s_name: i2s_audio_in
+      - i2c_name: i2c_master
+        address: 0x80           # ES7210 7-bit 0x40 << 1
+        frequency: 400000
+
+  # MicroSD Card (SDMMC Slot 0, 4-bit, LDO_VO4 IO supply)
+  - name: fs_sdcard
+    type: fs_fat
+    sub_type: sdmmc
+    version: default
+    config:
+      sub_config:
+        slot: SDMMC_HOST_SLOT_0
+        frequency: SDMMC_FREQ_HIGHSPEED
+        bus_width: 4
+        # Slot 0 uses fixed IOMUX pins on ESP32-P4 (CLK=43, CMD=44, D0=39, D1=40, D2=41, D3=42).
+        pins:
+          clk: 43
+          cmd: 44
+          d0: 39
+          d1: 40
+          d2: 41
+          d3: 42
+          d4: -1
+          d5: -1
+          d6: -1
+          d7: -1
+        ldo_chan_id: 4
+
+  # On-flash SPIFFS storage partition
+  - name: fs_spiffs
+    type: fs_spiffs
+    version: default
+    config:
+      base_path: "/spiffs"
+      partition_label: "storage"
+      max_files: 5
+      format_if_mount_failed: false
+
+  # 4.05-inch 540x1168 HI8561 MIPI-DSI Display
+  # Note: DPI clock & video_timing should be cross-checked against
+  # HI8561_540_1168_PANEL_60HZ_DPI_CONFIG() in waveshare/esp_lcd_hi8561.
+  - name: display_lcd
+    chip: hi8561
+    type: display_lcd
+    sub_type: dsi
+    dependencies:
+      waveshare/esp_lcd_hi8561: ">=2.0.0"
+    config:
+      reset_gpio_num: 31
+      rgb_ele_order: LCD_RGB_ELEMENT_ORDER_RGB
+      bits_per_pixel: 16
+      reset_active_high: 0
+      dbi_config:
+        virtual_channel: 0
+        lcd_cmd_bits: 8
+        lcd_param_bits: 8
+      dpi_config:
+        virtual_channel: 0
+        dpi_clk_src: MIPI_DSI_DPI_CLK_SRC_DEFAULT
+        dpi_clock_freq_mhz: 60
+        pixel_format: LCD_COLOR_PIXEL_FORMAT_RGB565
+        in_color_format: LCD_COLOR_FMT_RGB565
+        out_color_format: LCD_COLOR_FMT_RGB565
+        num_fbs: 3
+        flags:
+          use_dma2d: true
+          disable_lp: false
+        video_timing:
+          h_size: 540
+          v_size: 1168
+          hsync_back_porch: 26
+          hsync_pulse_width: 28
+          hsync_front_porch: 20
+          vsync_back_porch: 22
+          vsync_pulse_width: 2
+          vsync_front_porch: 200
+    peripherals:
+      - ldo_name: ldo_mipi
+      - dsi_name: dsi_display
+
+  # HI8561 Capacitive Touch Controller (I2C)
+  - name: lcd_touch
+    chip: hi8561
+    type: lcd_touch
+    sub_type: i2c
+    version: default
+    depends_on: [display_lcd]  # TDDI shares reset GPIO31 owned by display_lcd
+    dependencies:
+      waveshare/esp_lcd_touch_hi8561: "^1.0.0"
+    config:
+      io_i2c_config:
+        lcd_cmd_bits: 16
+        scl_speed_hz: 100000
+        flags:
+          disable_control_phase: true
+      touch_config:
+        x_max: 540
+        y_max: 1168
+        # Schematic P1 routes TP_RST=GPIO23 and TP_INT=GPIO3, but HI8561 TDDI uses -1
+        # (reset via display_lcd GPIO31, polling mode).
+        rst_gpio_num: -1
+        int_gpio_num: -1
+    peripherals:
+      - i2c_name: i2c_master
+        i2c_addr: 0xD0          # HI8561 7-bit 0x68 << 1
+
+  # LCD Backlight Brightness Control
+  - name: lcd_brightness
+    type: ledc_ctrl
+    version: default
+    peripherals:
+      - ledc_name: ledc_backlight
+
+  # OV5647 MIPI-CSI Camera
+  - name: camera
+    type: camera
+    version: default
+    sub_type: "csi"
+    config:
+      csi_config:
+        reset_io: -1
+        pwdn_io: -1
+        dont_init_ldo: true
+    peripherals:
+      - i2c_name: i2c_master
+        frequency: 100000
+      - ldo_name: ldo_mipi
+
+  # QMI8658 6-axis IMU (I2C, 7-bit 0x6B, INT1=GPIO4, INT2=GPIO5)
+  - name: imu_qmi8658
+    chip: qmi8658
+    type: custom
+    version: default
+    init_skip: true
+    dependencies:
+      waveshare/qmi8658: "^2.0.2"
+    config:
+      i2c_addr: 0x6B
+      int1_gpio: 4
+      int2_gpio: 5
+    peripherals:
+      - name: i2c_master
+
+  # PCF85063A RTC (I2C, INT=GPIO2)
+  - name: rtc_pcf85063a
+    chip: pcf85063a
+    type: custom
+    version: default
+    init_skip: true
+    dependencies:
+      waveshare/pcf85063a: "^2.1.0"
+    config:
+      int_gpio: 2
+    peripherals:
+      - name: i2c_master
+
+  # BOOT Key (GPIO35, active-low)
+  - name: button_boot
+    type: button
+    sub_type: gpio
+    init_skip: true
+    version: default
+    config:
+      active_level: 0
+      enable_power_save: false
+      disable_pull: false
+      long_press_time: 2000
+      short_press_time: 100
+    peripherals:
+      - gpio_name: gpio_boot_button
