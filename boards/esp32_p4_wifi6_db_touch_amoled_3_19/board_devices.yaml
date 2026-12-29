@@ -36,11 +36,10 @@ devices:
     power_ctrl_device: lcd_power_ctrl
     dependencies:
       # Switch to "^1.0.0" once waveshare/esp_lcd_co6300 is published to the ESP Component Registry.
-      # Pinned to the verified commit SHA from the 3.19" demo (branch: feat/esp-lcd-co6300).
       waveshare/esp_lcd_co6300:
         git: "https://github.com/ycorez/Waveshare-ESP32-components.git"
         path: "display/lcd/esp_lcd_co6300"
-        version: "580af48e95be3e0f9fc724fa965b1bdce318aeae"
+        version: "feat/esp-lcd-co6300"
     config:
       need_reset: true
       reset_gpio_num: 50

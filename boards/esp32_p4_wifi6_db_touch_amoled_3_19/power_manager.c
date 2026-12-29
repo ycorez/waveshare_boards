@@ -69,7 +69,7 @@ static esp_err_t axp2101_update_reg_bits(i2c_master_dev_handle_t handle, uint8_t
 
 static esp_err_t axp2101_read_u14(i2c_master_dev_handle_t handle, uint8_t high_reg, uint32_t *value)
 {
-    uint8_t data[2] = {};
+    uint8_t data[2] = {0};
     ESP_RETURN_ON_ERROR(
         i2c_master_transmit_receive(handle, &high_reg, sizeof(high_reg), data, sizeof(data), 1000), TAG,
         "Failed to read AXP2101 ADC reg 0x%02x", high_reg
@@ -322,14 +322,14 @@ int power_manager_init(void *config, int cfg_size, void **device_handle)
     }
 
     i2c_master_bus_handle_t i2c_master_handle = NULL;
-    esp_err_t err = esp_board_periph_ref_handle(power_manager_cfg->peripheral_name, (void **)&i2c_master_handle);
-    if (err != ESP_OK || i2c_master_handle == NULL) {
-        ESP_LOGE(TAG, "Failed to acquire %s handle: %s", power_manager_cfg->peripheral_name, esp_err_to_name(err));
-        if (err == ESP_OK) {
+    esp_err_t ret = esp_board_periph_ref_handle(power_manager_cfg->peripheral_name, (void **)&i2c_master_handle);
+    if (ret != ESP_OK || i2c_master_handle == NULL) {
+        ESP_LOGE(TAG, "Failed to acquire %s handle: %s", power_manager_cfg->peripheral_name, esp_err_to_name(ret));
+        if (ret == ESP_OK) {
             esp_board_periph_unref_handle(power_manager_cfg->peripheral_name);
             return ESP_ERR_INVALID_STATE;
         }
-        return err;
+        return ret;
     }
 
     power_manager_handle_t *handle = calloc(1, sizeof(power_manager_handle_t));
@@ -345,12 +345,12 @@ int power_manager_init(void *config, int cfg_size, void **device_handle)
         .device_address = power_manager_cfg->i2c_addr,
         .scl_speed_hz = power_manager_cfg->frequency,
     };
-    err = i2c_master_bus_add_device(i2c_master_handle, &axp2101_config, &handle->pm_handle);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to add AXP2101 device to I2C bus: %s", esp_err_to_name(err));
+    ret = i2c_master_bus_add_device(i2c_master_handle, &axp2101_config, &handle->pm_handle);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to add AXP2101 device to I2C bus: %s", esp_err_to_name(ret));
         esp_board_periph_unref_handle(handle->peripheral_name);
         free(handle);
-        return err;
+        return ret;
     }
 
     /* PWRON > OFFLEVEL as POWEROFF source enable */
@@ -397,7 +397,7 @@ cleanup:
     i2c_master_bus_rm_device(handle->pm_handle);
     esp_board_periph_unref_handle(handle->peripheral_name);
     free(handle);
-    return err;
+    return ret;
 }
 
 int power_manager_deinit(void *device_handle)
